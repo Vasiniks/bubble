@@ -29,7 +29,7 @@ clang -dynamiclib -O2 -fobjc-arc -mmacosx-version-min=14.0 \
     -framework Foundation -framework ImageIO -framework CoreGraphics \
     -o "$FRAMEWORKS_DIR/MediaBridge.dylib" Sources/MediaBridge/MediaBridge.m
 
-# App icon, if one has been generated (see docs/logos).
+# App icon, exported from Resources/AppIcon.svg.
 if [ -f "Resources/AppIcon.icns" ]; then
     cp "Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
