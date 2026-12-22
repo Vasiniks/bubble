@@ -68,7 +68,13 @@ private struct PreferencesView: View {
                 ))
                 if prefs.menuBarShelf {
                     Toggle("Keep icons showing", isOn: $prefs.shelfStaysOut)
-                    if shelf.isTrusted {
+                    if shelf.isBlocked {
+                        LabeledContent("Turn on Bubble under Allow in the Menu Bar") {
+                            Button("Open Settings…") {
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
+                            }
+                        }
+                    } else if shelf.isTrusted {
                         LabeledContent(shelf.isArranging ? "⌘-drag icons left of the ‹" : "Tucked icons: \(shelf.items.count)") {
                             Button(shelf.isArranging ? "Done" : "Arrange…") {
                                 shelf.isArranging ? shelf.finishArranging() : shelf.arrange()

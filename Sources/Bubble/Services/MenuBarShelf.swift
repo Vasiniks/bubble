@@ -37,6 +37,9 @@ final class MenuBarShelf {
     private(set) var items: [ShelfItem] = []
     private(set) var isTrusted = AXIsProcessTrusted()
     private(set) var isArranging = false
+    /// macOS isn't showing the divider, so nothing can be tucked: System Settings → Menu Bar
+    /// has a switch for every app's items, and Bubble's is off.
+    private(set) var isBlocked = false
     /// Where the front app's menus end, and where the icons still in the menu bar begin, in
     /// screen coordinates: the room the collapsed notch has on either side.
     @ObservationIgnored private(set) var menusEnd: CGFloat?
@@ -46,6 +49,10 @@ final class MenuBarShelf {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var trustTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    /// Set while the divider is being placed. It's briefly gone then, so nothing but turning the
+    /// feature off may interrupt this; anything that would scan waits for it to finish.
+    @ObservationIgnored private var placeTask: Task<Void, Never>?
+    @ObservationIgnored private var blockedTask: Task<Void, Never>?
     @ObservationIgnored private var arrangeTask: Task<Void, Never>?
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var crowdTask: Task<Void, Never>?
@@ -100,24 +107,22 @@ final class MenuBarShelf {
             MainActor.assumeIsolated { MenuBarShelf.shared.checkCrowding() }
         })
 
-        scanTask = Task { [weak self] in
-            guard let self else { return }
-            if UserDefaults.standard.bool(forKey: Self.placedKey) {
-                self.installDivider()
-            } else {
-                await self.placeDivider()
-                guard !Task.isCancelled else { return }
-                UserDefaults.standard.set(true, forKey: Self.placedKey)
-            }
-            self.divider?.length = Self.tuckedLength
-            await self.scan(after: 0.6)
+        if UserDefaults.standard.bool(forKey: Self.placedKey) {
+            installDivider()
+            divider?.length = Self.tuckedLength
+            scheduleScan(after: 0.6)
+        } else {
+            place()
         }
     }
 
     private func stop() {
-        for task in [trustTask, scanTask, arrangeTask, openTask, crowdTask] { task?.cancel() }
+        for task in [trustTask, scanTask, placeTask, blockedTask, arrangeTask, openTask, crowdTask] { task?.cancel() }
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers = []
+        placeTask = nil
+        stuck = []
+        isBlocked = false
         removeDivider()
         items = []
         isArranging = false
@@ -142,6 +147,20 @@ final class MenuBarShelf {
         NSStatusBar.system.removeStatusItem(divider)
         UserDefaults.standard.set(position, forKey: Self.positionKey)
         self.divider = nil
+    }
+
+    private func place() {
+        guard placeTask == nil else { return }
+        openTask?.cancel()
+        scanTask?.cancel()
+        placeTask = Task { [weak self] in
+            await self?.placeDivider()
+            guard let self, !Task.isCancelled else { return }
+            self.placeTask = nil
+            UserDefaults.standard.set(true, forKey: Self.placedKey)
+            self.divider?.length = Self.tuckedLength
+            self.scheduleScan(after: 0.6)
+        }
     }
 
     /// Puts the divider just right of every icon the open notch would cover. A saved position
@@ -195,7 +214,7 @@ final class MenuBarShelf {
 
     /// Brings every icon back for a while so they can be ⌘-dragged across the divider.
     func arrange() {
-        guard isEnabled, divider != nil else { return }
+        guard isEnabled, divider != nil, placeTask == nil else { return }
         openTask?.cancel()
         arrangeTask?.cancel()
         isArranging = true
@@ -218,7 +237,7 @@ final class MenuBarShelf {
     // MARK: Opening an icon
 
     func open(_ item: ShelfItem) {
-        guard divider != nil, !isArranging else { return }
+        guard divider != nil, !isArranging, placeTask == nil else { return }
         openTask?.cancel()
         openTask = Task { [weak self] in
             guard let self else { return }
@@ -251,6 +270,8 @@ final class MenuBarShelf {
     // MARK: Reading the menu bar
 
     private func scheduleScan(after delay: TimeInterval) {
+        // Placing ends with a scan of its own.
+        guard placeTask == nil else { return }
         scanTask?.cancel()
         scanTask = Task { [weak self] in await self?.scan(after: delay) }
     }
@@ -258,6 +279,10 @@ final class MenuBarShelf {
     private func scan(after delay: TimeInterval) async {
         try? await Task.sleep(for: .seconds(delay))
         guard !Task.isCancelled, isEnabled else { return }
+        guard divider != nil else {
+            place()
+            return
+        }
         let found = await Self.read(Self.runningApps())
         // Mid-open or mid-arrange every icon is on screen, so nothing would look tucked.
         guard !Task.isCancelled, isEnabled, divider?.length == Self.tuckedLength else { return }
@@ -266,12 +291,13 @@ final class MenuBarShelf {
         if exposed.isEmpty { stuck = [] }
         if !exposed.isEmpty, exposed != stuck {
             stuck = exposed
-            await placeDivider()
-            guard !Task.isCancelled, isEnabled else { return }
-            divider?.length = Self.tuckedLength
-            await scan(after: 0.6)
+            place()
             return
         }
+        // The full-width divider moves whatever is left of it, so if nothing at all moved after it
+        // was placed for these icons, it isn't in the menu bar.
+        isBlocked = !exposed.isEmpty && !found.contains { $0.x < -50 }
+        if isBlocked { waitUntilAllowed(found.filter(Self.isCovered)) }
         // Icons that are merely switched off sit at x -1; tucked ones are thousands of points out.
         items = found.filter { $0.x < -50 }.sorted { $0.x < $1.x }.map { raw in
             ShelfItem(
@@ -286,6 +312,22 @@ final class MenuBarShelf {
         iconsStart = found.map(\.x).filter { $0 > notch }.min()
         OverlayWindowController.shared.closedLayoutChanged()
         checkCrowding()
+    }
+
+    /// macOS doesn't announce the switch either; once it's on, the divider takes effect by itself.
+    private func waitUntilAllowed(_ exposed: [RawItem]) {
+        blockedTask?.cancel()
+        blockedTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                for item in exposed {
+                    guard let x = await Self.position(of: item.element), x < -50 else { continue }
+                    self?.scheduleScan(after: 0)
+                    return
+                }
+            }
+        }
     }
 
     /// The menus of the app in front change with every app switch, and can run under the notch.
