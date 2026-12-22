@@ -38,7 +38,8 @@ final class MenuBarShelf {
     private(set) var isTrusted = AXIsProcessTrusted()
     private(set) var isArranging = false
     /// macOS isn't showing the divider, so nothing can be tucked: System Settings → Menu Bar
-    /// has a switch for every app's items, and Bubble's is off.
+    /// has a switch for every app's items. Bubble's may be off, or that of an app it was once
+    /// opened from: macOS files Bubble under that app as well, and either one blocks it.
     private(set) var isBlocked = false
     /// Where the front app's menus end, and where the icons still in the menu bar begin, in
     /// screen coordinates: the room the collapsed notch has on either side.

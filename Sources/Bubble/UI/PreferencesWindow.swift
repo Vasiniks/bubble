@@ -69,10 +69,13 @@ private struct PreferencesView: View {
                 if prefs.menuBarShelf {
                     Toggle("Keep icons showing", isOn: $prefs.shelfStaysOut)
                     if shelf.isBlocked {
-                        LabeledContent("Turn on Bubble under Allow in the Menu Bar") {
+                        LabeledContent {
                             Button("Open Settings…") {
                                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
                             }
+                        } label: {
+                            Text("Blocked by macOS")
+                            Text("Under Allow in the Menu Bar, turn on Bubble and any app you've opened it from, such as a code editor or terminal.")
                         }
                     } else if shelf.isTrusted {
                         LabeledContent(shelf.isArranging ? "⌘-drag icons left of the ‹" : "Tucked icons: \(shelf.items.count)") {
