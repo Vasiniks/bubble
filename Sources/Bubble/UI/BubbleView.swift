@@ -8,11 +8,16 @@ struct BubbleView: View {
     let state: OverlayState
     let monitor: MetricsMonitor
     let prefs: Preferences
+    let shelf: MenuBarShelf
 
     var body: some View {
         let geometry = state.geometry
         let expanded = state.isExpanded
-        let size = expanded ? geometry.openSize : geometry.closedSize(compactStatus: prefs.showsCompactStatus)
+        let closed = state.closed
+        let size = expanded ? geometry.openSize : CGSize(width: closed.width, height: geometry.topHeight)
+        // The collapsed sides differ in width. The shape moves off center to match, and its
+        // content is moved back by the same amount to stay put around the camera.
+        let shift = expanded ? 0 : closed.shift
         let shape = NotchShape(
             topRadius: expanded ? BubbleGeometry.openRadii.top : BubbleGeometry.closedRadii.top,
             bottomRadius: expanded
@@ -41,12 +46,73 @@ struct BubbleView: View {
             }
             .frame(width: geometry.interiorWidth, alignment: .top)
             .opacity(state.isPressed ? 0.55 : 1)
+            .offset(x: -shift)
+
+            if !expanded {
+                ClosedExtras(state: state, monitor: monitor, shelf: shelf)
+                    .offset(x: -shift)
+                    .transition(.opacity.animation(.smooth(duration: 0.16)))
+            }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
+        .offset(x: shift)
         .shadow(color: expanded ? .black.opacity(0.7) : .clear, radius: expanded ? 6 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// What the collapsed notch adds on its right: readouts that made way on the left, the menu bar
+/// icons, or the › they slide out from. Laid out from the camera's center like the header.
+private struct ClosedExtras: View {
+    let state: OverlayState
+    let monitor: MetricsMonitor
+    let shelf: MenuBarShelf
+
+    var body: some View {
+        let closed = state.closed
+        let height = state.geometry.topHeight
+
+        ZStack(alignment: .leading) {
+            if closed.movedCPU || closed.movedTemperature {
+                HStack(spacing: 0) {
+                    if closed.movedCPU {
+                        HStack(spacing: 6) {
+                            CPURing(monitor: monitor, diameter: state.geometry.ringDiameter)
+                            SectionLabel(text: "CPU")
+                        }
+                        .frame(width: BubbleGeometry.movedCPUWidth, alignment: .leading)
+                    }
+                    if closed.movedTemperature {
+                        TemperatureCompact(monitor: monitor, showsBar: false)
+                            .frame(width: BubbleGeometry.movedTemperatureWidth, alignment: .leading)
+                    }
+                }
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondary)
+                .fixedSize()
+                .offset(x: closed.movedStart)
+                .transition(.opacity)
+            }
+            if closed.icons > 0 {
+                ShelfWing(shelf: shelf, visible: closed.icons, height: height)
+                    // A different page size starts over at the first page.
+                    .id(closed.icons)
+                    .offset(x: closed.iconsStart)
+                    .transition(.opacity)
+            }
+            if closed.showsGrip {
+                Image(systemName: "chevron.compact.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.tertiary)
+                    .offset(x: closed.right - BubbleGeometry.closedRadii.top - 10)
+                    .transition(.opacity)
+            }
+        }
+        // A zero-width frame at the camera's center, so every offset above is measured from it.
+        .frame(width: 0, height: height, alignment: .leading)
     }
 }
 
@@ -287,16 +353,19 @@ private struct BatteryCompact: View {
 
 private struct TemperatureCompact: View {
     let monitor: MetricsMonitor
+    var showsBar = true
 
     var body: some View {
         let celsius = monitor.temperature?.average
         HStack(spacing: 5) {
             Text(Format.temperature(celsius))
-            MiniBar(
-                fraction: CGFloat(min(1, max(0, (Double(celsius ?? 0) - 30) / 70))),
-                color: Palette.temperature(celsius),
-                width: 14
-            )
+            if showsBar {
+                MiniBar(
+                    fraction: CGFloat(min(1, max(0, (Double(celsius ?? 0) - 30) / 70))),
+                    color: Palette.temperature(celsius),
+                    width: 14
+                )
+            }
         }
         .fixedSize()
     }

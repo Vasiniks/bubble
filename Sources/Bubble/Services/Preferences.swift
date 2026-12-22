@@ -31,6 +31,8 @@ final class Preferences {
         static let openOnHover = "openOnHover"
         static let haptics = "haptics"
         static let terminalEnabled = "terminalEnabled"
+        static let menuBarShelf = "menuBarShelf"
+        static let shelfStaysOut = "shelfStaysOut"
     }
 
     var refreshInterval: TimeInterval {
@@ -64,6 +66,16 @@ final class Preferences {
         didSet { persist(terminalEnabled, Key.terminalEnabled) }
     }
 
+    /// Tucks menu bar icons into a wing that slides out of the notch. Needs Accessibility.
+    var menuBarShelf: Bool {
+        didSet { persist(menuBarShelf, Key.menuBarShelf) }
+    }
+
+    /// Keeps the first icons on the collapsed notch rather than sliding them out on hover.
+    var shelfStaysOut: Bool {
+        didSet { persist(shelfStaysOut, Key.shelfStaysOut) }
+    }
+
     private(set) var launchAtLogin: Bool
 
     var showsCompactStatus: Bool {
@@ -80,6 +92,8 @@ final class Preferences {
             Key.openOnHover: true,
             Key.haptics: true,
             Key.terminalEnabled: true,
+            Key.menuBarShelf: false,
+            Key.shelfStaysOut: true,
         ])
         let interval = defaults.double(forKey: Key.refreshInterval)
         refreshInterval = Self.refreshOptions.contains(interval) ? interval : 2
@@ -89,6 +103,8 @@ final class Preferences {
         openOnHover = defaults.bool(forKey: Key.openOnHover)
         haptics = defaults.bool(forKey: Key.haptics)
         terminalEnabled = defaults.bool(forKey: Key.terminalEnabled)
+        menuBarShelf = defaults.bool(forKey: Key.menuBarShelf)
+        shelfStaysOut = defaults.bool(forKey: Key.shelfStaysOut)
         launchAtLogin = Self.loginItemEnabled
     }
 

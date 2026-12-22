@@ -18,7 +18,7 @@ final class PreferencesWindowController {
     }
 
     private func makeWindow() -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(prefs: .shared)))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(prefs: .shared, shelf: .shared)))
         window.styleMask = [.titled, .closable]
         window.title = "Bubble"
         window.isReleasedWhenClosed = false
@@ -29,6 +29,7 @@ final class PreferencesWindowController {
 
 private struct PreferencesView: View {
     @Bindable var prefs: Preferences
+    let shelf: MenuBarShelf
 
     var body: some View {
         Form {
@@ -53,6 +54,36 @@ private struct PreferencesView: View {
                 Toggle("Quick terminal", isOn: $prefs.terminalEnabled)
             } footer: {
                 Text("A terminal tab in the notch. Turning it off ends its shell.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Menu bar icons in the notch", isOn: Binding(
+                    get: { prefs.menuBarShelf },
+                    set: { enabled in
+                        prefs.menuBarShelf = enabled
+                        if enabled { shelf.requestAccess() }
+                    }
+                ))
+                if prefs.menuBarShelf {
+                    Toggle("Keep icons showing", isOn: $prefs.shelfStaysOut)
+                    if shelf.isTrusted {
+                        LabeledContent(shelf.isArranging ? "⌘-drag icons left of the ‹" : "Tucked icons: \(shelf.items.count)") {
+                            Button(shelf.isArranging ? "Done" : "Arrange…") {
+                                shelf.isArranging ? shelf.finishArranging() : shelf.arrange()
+                            }
+                        }
+                    } else {
+                        LabeledContent("Needs Accessibility access") {
+                            Button("Open Settings…") {
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Tucks icons into the notch's right side, three at a time; swipe sideways for the rest. When an app's menus need the left side, its readouts move to the right.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

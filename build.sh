@@ -74,12 +74,15 @@ cat << 'EOF' > "$CONTENTS_DIR/Info.plist"
 </plist>
 EOF
 
-# Ad-hoc sign bundle
+# Sign with a development certificate when there is one, else ad hoc. An ad-hoc signature changes
+# with every build, and macOS then forgets that Bubble was allowed Accessibility.
+IDENTITY="${BUBBLE_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development|Developer ID Application/ { print $2; exit }')}"
+IDENTITY="${IDENTITY:--}"
 echo "==> Signing $APP_NAME..."
-codesign --force --sign - "$FRAMEWORKS_DIR/MediaBridge.dylib" 2>/dev/null || true
+codesign --force --sign "$IDENTITY" "$FRAMEWORKS_DIR/MediaBridge.dylib" 2>/dev/null || true
 # The Apple Events entitlement lets macOS ask whether Bubble may switch browser tabs; without it
 # the request is refused silently.
-codesign --force --sign - --entitlements Bubble.entitlements "$APP_NAME"
+codesign --force --sign "$IDENTITY" --entitlements Bubble.entitlements "$APP_NAME"
 
 echo "==> Successfully created $APP_NAME!"
 
