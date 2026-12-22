@@ -333,11 +333,9 @@ final class OverlayWindowController {
 
     // MARK: Menu bar icons
 
-    /// Right edges, on screen, of the camera housing and of the collapsed notch's own readouts.
+    /// Right edges, on screen, of the camera housing and of the open notch.
     var notchMaxX: CGFloat { anchor.x + state.geometry.centerWidth / 2 }
-    var readoutsMaxX: CGFloat {
-        notchMaxX + state.geometry.wing(compactStatus: Preferences.shared.showsCompactStatus) + BubbleGeometry.closedRadii.top
-    }
+    var openMaxX: CGFloat { anchor.x + state.geometry.openSize.width / 2 }
 
     private func makeClosedLayout() -> ClosedLayout {
         let prefs = Preferences.shared
@@ -423,6 +421,7 @@ final class OverlayWindowController {
     }
 
     func openShelfItem(_ item: ShelfItem) {
+        setExpanded(false)
         hoverOpenArmed = false
         setShelfOpen(false)
         MenuBarShelf.shared.open(item)

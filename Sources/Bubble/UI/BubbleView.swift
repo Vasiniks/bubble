@@ -48,11 +48,8 @@ struct BubbleView: View {
             .opacity(state.isPressed ? 0.55 : 1)
             .offset(x: -shift)
 
-            if !expanded {
-                ClosedExtras(state: state, monitor: monitor, shelf: shelf)
-                    .offset(x: -shift)
-                    .transition(.opacity.animation(.smooth(duration: 0.16)))
-            }
+            RightExtras(state: state, monitor: monitor, prefs: prefs, shelf: shelf)
+                .offset(x: -shift)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
@@ -63,19 +60,26 @@ struct BubbleView: View {
     }
 }
 
-/// What the collapsed notch adds on its right: readouts that made way on the left, the menu bar
-/// icons, or the › they slide out from. Laid out from the camera's center like the header.
-private struct ClosedExtras: View {
+/// What follows the header's readouts on the right: readouts that made way on the left, the
+/// menu bar icons (open as well as collapsed), or the › they slide out from. Laid out from the
+/// camera's center like the header.
+private struct RightExtras: View {
     let state: OverlayState
     let monitor: MetricsMonitor
+    let prefs: Preferences
     let shelf: MenuBarShelf
 
     var body: some View {
         let closed = state.closed
         let height = state.geometry.topHeight
+        let expanded = state.isExpanded
+        let icons = expanded ? min(shelf.items.count, BubbleGeometry.shelfPage) : closed.icons
+        let iconsStart = expanded
+            ? state.geometry.centerWidth / 2 + state.geometry.wing(compactStatus: prefs.showsCompactStatus)
+            : closed.iconsStart
 
         ZStack(alignment: .leading) {
-            if closed.movedCPU || closed.movedTemperature {
+            if !expanded, closed.movedCPU || closed.movedTemperature {
                 HStack(spacing: 0) {
                     if closed.movedCPU {
                         HStack(spacing: 6) {
@@ -96,14 +100,14 @@ private struct ClosedExtras: View {
                 .offset(x: closed.movedStart)
                 .transition(.opacity)
             }
-            if closed.icons > 0 {
-                ShelfWing(shelf: shelf, visible: closed.icons, height: height)
+            if icons > 0 {
+                ShelfWing(shelf: shelf, visible: icons, height: height)
                     // A different page size starts over at the first page.
-                    .id(closed.icons)
-                    .offset(x: closed.iconsStart)
+                    .id(icons)
+                    .offset(x: iconsStart)
                     .transition(.opacity)
             }
-            if closed.showsGrip {
+            if !expanded, closed.showsGrip {
                 Image(systemName: "chevron.compact.right")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Palette.tertiary)
@@ -203,7 +207,6 @@ private struct Header: View {
                     GlyphButton(symbol: "gearshape", size: 11, help: "Preferences") {
                         PreferencesWindowController.shared.show()
                     }
-                    .padding(.trailing, 4)
                     .transition(.opacity)
                 }
             }

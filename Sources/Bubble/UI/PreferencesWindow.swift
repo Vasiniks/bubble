@@ -83,7 +83,7 @@ private struct PreferencesView: View {
                     }
                 }
             } footer: {
-                Text("Tucks icons into the notch's right side, three at a time; swipe sideways for the rest. When an app's menus need the left side, its readouts move to the right.")
+                Text("Icons the open notch would cover move to its right side, three at a time; swipe sideways for the rest. When an app's menus need the left side, its readouts move to the right.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -92,7 +92,7 @@ final class Preferences {
             Key.openOnHover: true,
             Key.haptics: true,
             Key.terminalEnabled: true,
-            Key.menuBarShelf: false,
+            Key.menuBarShelf: true,
             Key.shelfStaysOut: true,
         ])
         let interval = defaults.double(forKey: Key.refreshInterval)

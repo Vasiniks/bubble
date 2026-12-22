@@ -16,7 +16,8 @@ struct ShelfItem: Identifiable {
 ///
 /// macOS has no API for hiding another app's icon. What it does allow is a status item of our
 /// own, a divider, that grows wide enough to push everything on its left off the screen.
-/// Icons are chosen the normal macOS way: ⌘-drag them to the left of the divider.
+/// Bubble places it so that every icon the open notch would cover is tucked; ⌘-dragging more
+/// icons to the left of it tucks those too.
 ///
 /// A tucked icon's menu would open off screen with it, so opening one shrinks the divider,
 /// presses the real icon through Accessibility, and tucks it back once its menu has closed.
@@ -28,6 +29,7 @@ final class MenuBarShelf {
     private static let dividerName = "BubbleDivider"
     private static let positionKey = "NSStatusItem Preferred Position BubbleDivider"
     private static let placedKey = "menuBarDividerPlaced"
+    private static let askedKey = "askedForAccessibility"
     private static let tuckedLength: CGFloat = 10_000
     private static let dividerLength: CGFloat = 12
     private static let arrangeTime: TimeInterval = 30
@@ -48,6 +50,8 @@ final class MenuBarShelf {
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var crowdTask: Task<Void, Never>?
     @ObservationIgnored private var isEnabled = false
+    /// Icons the last placement couldn't get out of the way, so it isn't retried for the same ones.
+    @ObservationIgnored private var stuck: Set<String> = []
 
     private init() {}
 
@@ -68,6 +72,10 @@ final class MenuBarShelf {
     private func start() {
         isTrusted = AXIsProcessTrusted()
         guard isTrusted else {
+            if !UserDefaults.standard.bool(forKey: Self.askedKey) {
+                UserDefaults.standard.set(true, forKey: Self.askedKey)
+                requestAccess()
+            }
             // macOS doesn't announce the grant, so look for it until it arrives.
             trustTask = Task { [weak self] in
                 while !Task.isCancelled {
@@ -136,25 +144,46 @@ final class MenuBarShelf {
         self.divider = nil
     }
 
-    /// First run: tucks the icons Bubble covers, without any setup. macOS only lets a new item
-    /// go so far left (icons never dragged by hand always stay left of it), so a few neighbours
-    /// may be tucked along with them; the user can drag those back out.
+    /// Puts the divider just right of every icon the open notch would cover. A saved position
+    /// isn't a plain screen coordinate, so this looks for the leftmost one that works.
     private func placeDivider() async {
-        let covered = await Self.read(Self.runningApps()).filter {
-            $0.x > 0 && $0.x < OverlayWindowController.shared.readoutsMaxX && !$0.app.isSystem
-        }
+        // Icons keep their distance from the right edge whatever is left of them, so where they
+        // sit with no divider at all is what counts.
+        removeDivider()
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        let covered = await Self.read(Self.runningApps()).filter(Self.isCovered)
         guard !Task.isCancelled else { return }
         guard !covered.isEmpty else {
+            UserDefaults.standard.removeObject(forKey: Self.positionKey)
             installDivider()
             return
         }
-        // Farthest left first, moving right only if a covered icon is still outside.
-        for position in [20_000.0, 4000, 2000, 1000, 500] {
-            await moveDivider(to: position)
-            guard !Task.isCancelled else { return }
-            let edge = divider?.button?.window?.frame.minX ?? 0
-            if await Self.read(covered.map(\.app)).allSatisfy({ $0.x < edge }) { return }
+
+        let farLeft = 20_000.0
+        if await tucks(covered, from: farLeft) { return }
+        var works = 0.0
+        var fails = 4000.0
+        for _ in 0..<9 where !Task.isCancelled {
+            let middle = (works + fails) / 2
+            if await tucks(covered, from: middle) { works = middle } else { fails = middle }
         }
+        guard !Task.isCancelled else { return }
+        await moveDivider(to: works > 0 ? works : farLeft)
+    }
+
+    /// Whether every one of these icons is left of the divider when it's at this position.
+    private func tucks(_ covered: [RawItem], from position: Double) async -> Bool {
+        await moveDivider(to: position)
+        let edge = divider?.button?.window?.frame.minX ?? 0
+        let ids = Set(covered.map(\.id))
+        return await Self.read(covered.map(\.app)).allSatisfy { !ids.contains($0.id) || $0.x < edge }
+    }
+
+    /// Between the camera and the open notch's right edge. System icons can't be tucked.
+    private static func isCovered(_ item: RawItem) -> Bool {
+        let overlay = OverlayWindowController.shared
+        return !item.app.isSystem && item.x > overlay.notchMaxX && item.x < overlay.openMaxX
     }
 
     private func moveDivider(to position: Double) async {
@@ -232,10 +261,21 @@ final class MenuBarShelf {
         let found = await Self.read(Self.runningApps())
         // Mid-open or mid-arrange every icon is on screen, so nothing would look tucked.
         guard !Task.isCancelled, isEnabled, divider?.length == Self.tuckedLength else { return }
+        // An icon that turned up under the open notch, right of the divider: place it again.
+        let exposed = Set(found.filter(Self.isCovered).map(\.id))
+        if exposed.isEmpty { stuck = [] }
+        if !exposed.isEmpty, exposed != stuck {
+            stuck = exposed
+            await placeDivider()
+            guard !Task.isCancelled, isEnabled else { return }
+            divider?.length = Self.tuckedLength
+            await scan(after: 0.6)
+            return
+        }
         // Icons that are merely switched off sit at x -1; tucked ones are thousands of points out.
         items = found.filter { $0.x < -50 }.sorted { $0.x < $1.x }.map { raw in
             ShelfItem(
-                id: "\(raw.app.pid)-\(raw.index)",
+                id: raw.id,
                 name: raw.app.name,
                 icon: NSRunningApplication(processIdentifier: raw.app.pid).flatMap { $0.bundleURL?.pathExtension == "app" ? $0.icon : nil },
                 element: raw.element,
@@ -273,6 +313,7 @@ final class MenuBarShelf {
         let index: Int
         let element: AXUIElement
         let x: CGFloat
+        var id: String { "\(app.pid)-\(index)" }
     }
 
     private static func runningApps() -> [App] {

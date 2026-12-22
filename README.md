@@ -97,15 +97,16 @@ send commands to an app that isn't Now Playing, so for those Bubble asks the app
 
 ### Menu bar icons
 
-Optional: turn on **Menu bar icons in the notch** in Preferences and allow Bubble under
-Accessibility. Icons move out of the menu bar and onto the notch's right side.
+macOS doesn't know Bubble is there, so icons can end up underneath it. Bubble tucks every icon the
+open notch would cover and shows them on its right side instead, including ones that turn up later.
+It asks for Accessibility once, the first time it runs; without it, the icons are left alone. Turn
+this off with **Menu bar icons in the notch** in Preferences.
 
 - **Three show at a time.** Swipe sideways over them for the rest; the dots show where you are.
 - **Click** an icon for its real menu: Bubble brings the icon back, opens it, and tucks it away
   once the menu closes.
-- **Choose what's tucked** with **Arrange…** in Preferences: every icon comes back for 30 seconds,
-  and you ⌘-drag the ones you want tucked to the left of the **‹** divider. The first time, Bubble
-  tucks the icons it covers, and sometimes a few beside them.
+- **Tuck more** with **Arrange…** in Preferences: every icon comes back for 30 seconds, and you
+  ⌘-drag extra ones to the left of the **‹** divider. macOS sometimes tucks a few neighbours too.
 - **Keep icons showing**, turned off, hides them behind a **›** at the notch's right tip; hover it
   and they slide out.
 
@@ -157,7 +158,7 @@ time per second of wall time; memory is its physical footprint.
 | Open on the terminal | ~4 ms/s (0.4%) | 29 MB | zsh, 1.6 MB, idle |
 
 After the notch has been opened once, Bubble stays around 30 MB, since SwiftUI keeps the views
-it built. No dependencies, and no Accessibility permission unless you turn on menu bar icons in the notch; macOS asks for Automation (controlling
+it built. No dependencies. Accessibility is used only for the menu bar icons; macOS asks for Automation (controlling
 another app) only the first time you control a source or go to its tab. The app is 1.6 MB, plus
 the 75 KB media bridge.
 
