@@ -71,7 +71,7 @@ private struct PreferencesView: View {
                     if shelf.isBlocked {
                         LabeledContent {
                             Button("Open Settings…") {
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!)
+                                NSWorkspace.shared.open(ShelfProblem.blocked.settings)
                             }
                         } label: {
                             Text("Blocked by macOS")
@@ -86,7 +86,7 @@ private struct PreferencesView: View {
                     } else {
                         LabeledContent("Needs Accessibility access") {
                             Button("Open Settings…") {
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                                NSWorkspace.shared.open(ShelfProblem.access.settings)
                             }
                         }
                     }

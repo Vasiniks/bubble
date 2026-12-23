@@ -107,9 +107,11 @@ this off with **Menu bar icons in the notch** in Preferences.
   once the menu closes.
 - **Tuck more** with **Arrange…** in Preferences: every icon comes back for 30 seconds, and you
   ⌘-drag extra ones to the left of the **‹** divider. macOS sometimes tucks a few neighbours too.
-- **Nothing tucked?** macOS has a switch for each app's menu bar items, under System Settings → Menu
-  Bar → Allow in the Menu Bar. Bubble has to be on there, and so does any app you've opened it from
-  (a code editor or terminal), since macOS files Bubble under that app too.
+- **Icons blocked?** macOS has a switch for each app's menu bar items, under System Settings → Menu
+  Bar → Allow in the Menu Bar. If Bubble is off there, the open notch says **Icons blocked**; click it
+  to go to the switches. macOS sometimes files Bubble under another app too, such as a code editor or
+  terminal it was opened from, and that app has to be on as well. Bubble picks the change up within
+  seconds. Without Accessibility access, the notch says **Allow icons** instead.
 - **Keep icons showing**, turned off, hides them behind a **›** at the notch's right tip; hover it
   and they slide out.
 

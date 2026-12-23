@@ -12,6 +12,23 @@ struct ShelfItem: Identifiable {
     let pid: pid_t
 }
 
+/// Why nothing can be tucked; both are for the user to fix in System Settings.
+enum ShelfProblem {
+    /// Bubble isn't allowed Accessibility.
+    case access
+    /// macOS isn't showing the divider: System Settings → Menu Bar has a switch for every app's
+    /// items. Bubble's may be off, or that of an app macOS has filed Bubble under as well (one it
+    /// was once opened from); either one blocks it.
+    case blocked
+
+    var settings: URL {
+        switch self {
+        case .access: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        case .blocked: URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
+        }
+    }
+}
+
 /// Tucks menu bar icons away and opens them from the notch.
 ///
 /// macOS has no API for hiding another app's icon. What it does allow is a status item of our
@@ -37,10 +54,11 @@ final class MenuBarShelf {
     private(set) var items: [ShelfItem] = []
     private(set) var isTrusted = AXIsProcessTrusted()
     private(set) var isArranging = false
-    /// macOS isn't showing the divider, so nothing can be tucked: System Settings → Menu Bar
-    /// has a switch for every app's items. Bubble's may be off, or that of an app it was once
-    /// opened from: macOS files Bubble under that app as well, and either one blocks it.
     private(set) var isBlocked = false
+    var problem: ShelfProblem? {
+        if !isTrusted { return .access }
+        return isBlocked ? .blocked : nil
+    }
     /// Where the front app's menus end, and where the icons still in the menu bar begin, in
     /// screen coordinates: the room the collapsed notch has on either side.
     @ObservationIgnored private(set) var menusEnd: CGFloat?
@@ -106,6 +124,7 @@ final class MenuBarShelf {
         }
         observers.append(workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MenuBarShelf.shared.checkCrowding() }
+            MainActor.assumeIsolated { MenuBarShelf.shared.checkStillTucked() }
         })
 
         if UserDefaults.standard.bool(forKey: Self.placedKey) {
@@ -172,8 +191,15 @@ final class MenuBarShelf {
         removeDivider()
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
-        let covered = await Self.read(Self.runningApps()).filter(Self.isCovered)
+        // Icons that were tucked take a moment longer to come back.
+        var found = await Self.read(Self.runningApps())
+        for _ in 0..<15 where found.contains(where: { $0.x < -50 }) {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            found = await Self.read(Self.runningApps())
+        }
         guard !Task.isCancelled else { return }
+        let covered = found.filter(Self.isCovered)
         guard !covered.isEmpty else {
             UserDefaults.standard.removeObject(forKey: Self.positionKey)
             installDivider()
@@ -298,6 +324,7 @@ final class MenuBarShelf {
         // The full-width divider moves whatever is left of it, so if nothing at all moved after it
         // was placed for these icons, it isn't in the menu bar.
         isBlocked = !exposed.isEmpty && !found.contains { $0.x < -50 }
+        blockedTask?.cancel()
         if isBlocked { waitUntilAllowed(found.filter(Self.isCovered)) }
         // Icons that are merely switched off sit at x -1; tucked ones are thousands of points out.
         items = found.filter { $0.x < -50 }.sorted { $0.x < $1.x }.map { raw in
@@ -315,19 +342,36 @@ final class MenuBarShelf {
         checkCrowding()
     }
 
-    /// macOS doesn't announce the switch either; once it's on, the divider takes effect by itself.
+    /// macOS doesn't announce the switch either, and it only looks at a blocked item again when a
+    /// menu bar item is added. So keep adding the divider afresh until it takes effect, right of
+    /// every icon so that it's sure to move them, and then place it properly.
     private func waitUntilAllowed(_ exposed: [RawItem]) {
-        blockedTask?.cancel()
         blockedTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled else { return }
+                guard self.placeTask == nil, !self.isArranging else { continue }
+                await self.moveDivider(to: 1)
+                guard !Task.isCancelled, self.placeTask == nil else { return }
+                self.divider?.length = Self.tuckedLength
+                try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
                 for item in exposed {
                     guard let x = await Self.position(of: item.element), x < -50 else { continue }
-                    self?.scheduleScan(after: 0)
+                    self.place()
                     return
                 }
             }
+        }
+    }
+
+    /// Notices the switch being turned off while icons are tucked: they come back by themselves,
+    /// and leaving System Settings is an app switch.
+    private func checkStillTucked() {
+        guard let element = items.first?.element, divider?.length == Self.tuckedLength else { return }
+        Task { [weak self] in
+            guard let x = await Self.position(of: element), x >= -50 else { return }
+            self?.scheduleScan(after: 0.6)
         }
     }
 

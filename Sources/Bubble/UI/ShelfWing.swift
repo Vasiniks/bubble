@@ -47,6 +47,40 @@ struct ShelfWing: View {
     }
 }
 
+/// Takes the icons' place in the open notch while macOS won't let Bubble tuck any.
+struct ShelfNotice: View {
+    let problem: ShelfProblem
+    @State private var isHovering = false
+
+    var body: some View {
+        Button {
+            OverlayWindowController.shared.openShelfSettings(problem)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9))
+                Text(problem == .blocked ? "Icons blocked" : "Allow icons")
+                    .font(.system(size: 10, weight: .medium))
+            }
+            .fixedSize()
+            .foregroundStyle(isHovering ? Palette.primary : Palette.secondary)
+            .frame(width: BubbleGeometry.shelfWidth(icons: BubbleGeometry.shelfPage), height: 26)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(help)
+        .accessibilityHint(help)
+    }
+
+    private var help: String {
+        switch problem {
+        case .blocked: "macOS is blocking Bubble's menu bar item. Click, then under Allow in the Menu Bar turn on Bubble and any app you've opened it from."
+        case .access: "Bubble needs Accessibility access to tuck menu bar icons. Click to allow it."
+        }
+    }
+}
+
 private struct PageDots: View {
     let count: Int
     let current: Int

@@ -427,6 +427,12 @@ final class OverlayWindowController {
         MenuBarShelf.shared.open(item)
     }
 
+    func openShelfSettings(_ problem: ShelfProblem) {
+        setExpanded(false)
+        hoverOpenArmed = false
+        NSWorkspace.shared.open(problem.settings)
+    }
+
     private enum Zone {
         case body
         case icons

@@ -107,6 +107,12 @@ private struct RightExtras: View {
                     .offset(x: iconsStart)
                     .transition(.opacity)
             }
+            if expanded, icons == 0, prefs.menuBarShelf, let problem = shelf.problem {
+                ShelfNotice(problem: problem)
+                    .frame(height: height)
+                    .offset(x: iconsStart)
+                    .transition(.opacity)
+            }
             if !expanded, closed.showsGrip {
                 Image(systemName: "chevron.compact.right")
                     .font(.system(size: 11, weight: .semibold))
