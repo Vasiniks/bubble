@@ -27,8 +27,6 @@ enum NotchTab: String, CaseIterable, Identifiable {
 final class OverlayState {
     var isExpanded = false
     var isPressed = false
-    /// The tucked menu bar icons are slid out on the right of the collapsed notch.
-    var isShelfOpen = false
     /// What the collapsed notch shows, and how far it reaches either side of the camera.
     var closed = ClosedLayout()
     var tab = NotchTab.home
@@ -37,8 +35,8 @@ final class OverlayState {
     var geometry = BubbleGeometry(centerWidth: 16, topHeight: 24)
 }
 
-/// The collapsed notch. Its two sides are sized separately: the left gives way to the front
-/// app's menus, and the right holds the menu bar icons plus whatever the left had to drop.
+/// The collapsed notch. Its two sides match until the left has to give way to the front app's
+/// menus; the right then holds whatever the left had to drop.
 struct ClosedLayout: Equatable {
     /// Reach from the center of the camera to each edge, including the flared corner.
     var left: CGFloat = 0
@@ -46,13 +44,8 @@ struct ClosedLayout: Equatable {
     /// Left readouts that moved to the right side.
     var movedTemperature = false
     var movedCPU = false
-    /// Icons in view; the rest scroll.
-    var icons = 0
-    /// Icons are waiting behind the ›.
-    var showsGrip = false
-    /// Where the moved readouts, then the icons, begin, from the center of the camera.
+    /// Where the moved readouts begin, from the center of the camera.
     var movedStart: CGFloat = 0
-    var iconsStart: CGFloat = 0
 
     var width: CGFloat { left + right }
     /// How far the shape's center sits right of the camera's.
@@ -65,6 +58,8 @@ struct BubbleGeometry: Equatable {
     var centerWidth: CGFloat
     /// Height of the notch / menu bar.
     var topHeight: CGFloat
+    /// The open notch has a row of tucked menu bar icons along its bottom.
+    var hasShelf = false
 
     /// Concave top corners flare into the screen edge; the bottom corners round off.
     static let closedRadii = (top: CGFloat(6), bottom: CGFloat(14))
@@ -81,16 +76,14 @@ struct BubbleGeometry: Equatable {
     /// Space between the header and the tab content.
     static let contentTop: CGFloat = 4
     static let contentInset: CGFloat = 12
-    /// The slide-out wing of tucked menu bar icons.
-    static let shelfItemWidth: CGFloat = 30
-    static let shelfPadding: CGFloat = 4
+    /// The row of tucked menu bar icons, below the tab content.
+    static let shelfHeight: CGFloat = 38
+    static let shelfItemWidth: CGFloat = 34
     /// Icons in view at a time.
-    static let shelfPage = 3
+    static let shelfPage = 12
     /// Room for a left readout that moved to the right side.
     static let movedTemperatureWidth: CGFloat = 34
     static let movedCPUWidth: CGFloat = 62
-    /// Right tip of the collapsed notch that slides the wing out.
-    static let shelfGrip: CGFloat = 22
     /// Room around the open shape for its shadow.
     static let shadowPadding: CGFloat = 16
 
@@ -104,7 +97,7 @@ struct BubbleGeometry: Equatable {
 
     var openSize: CGSize {
         let width = centerWidth + 2 * (Self.ringWing + Self.statusWing + Self.toolWing + Self.openRadii.top)
-        return CGSize(width: max(Self.openMinWidth, width), height: topHeight + Self.contentHeight)
+        return CGSize(width: max(Self.openMinWidth, width), height: topHeight + Self.contentHeight + (hasShelf ? Self.shelfHeight : 0))
     }
 
     /// Width between the open shape's flared top corners; the header is laid out across it.
@@ -117,21 +110,21 @@ struct BubbleGeometry: Equatable {
         interiorWidth - 2 * Self.contentInset
     }
 
-    static func shelfWidth(icons: Int) -> CGFloat {
-        icons == 0 ? 0 : CGFloat(icons) * shelfItemWidth + 2 * shelfPadding
-    }
-
     /// The window while open: the open shape and its shadow.
     var openWindowSize: CGSize {
         CGSize(width: openSize.width + 2 * Self.shadowPadding, height: openSize.height + Self.shadowPadding)
     }
 
     /// The SwiftUI host is fixed at this size; the window is resized around it. Wide enough
-    /// for the longest wing, on both sides since the notch stays at its center.
+    /// for the longest wing, on both sides since the notch stays at its center, and tall enough
+    /// for the icons whether or not there are any.
     var hostSize: CGSize {
         let reach = centerWidth / 2 + wing(compactStatus: true) + Self.movedCPUWidth + Self.movedTemperatureWidth
-            + Self.shelfWidth(icons: Self.shelfPage) + Self.closedRadii.top
-        return CGSize(width: max(openWindowSize.width, 2 * reach), height: openWindowSize.height)
+            + Self.closedRadii.top
+        return CGSize(
+            width: max(openWindowSize.width, 2 * reach),
+            height: topHeight + Self.contentHeight + Self.shelfHeight + Self.shadowPadding
+        )
     }
 }
 
@@ -154,7 +147,6 @@ final class OverlayWindowController {
     private static let closeSettleTime: TimeInterval = 0.36
     private static let hoverOpenDelay: TimeInterval = 0.1
     private static let exitCloseDelay: TimeInterval = 0.1
-    private static let shelfCloseDelay: TimeInterval = 0.25
     private static let swipeThreshold: CGFloat = 24
     private static let focusAnimation = Animation.spring(response: 0.245, dampingFraction: 0.88)
 
@@ -206,18 +198,13 @@ final class OverlayWindowController {
 
         container.reach = { [unowned self] in self.reach }
         container.isExpanded = { [unowned state] in state.isExpanded }
-        container.iconsStart = { [unowned state] in state.closed.icons > 0 ? state.closed.iconsStart : nil }
         container.onHover = { [unowned self] inside in self.hoverChanged(inside) }
         container.onPointer = { [unowned self] point in self.pointerMoved(point) }
         container.onPress = { [unowned self] pressed in
             withAnimation(.easeOut(duration: 0.12)) { self.state.isPressed = pressed }
         }
         container.onClick = { [unowned self] in
-            switch self.zone(of: self.pointer) {
-            case .grip: self.setShelfOpen(true)
-            case .icons: break
-            case .body, nil: self.setExpanded(true)
-            }
+            self.setExpanded(true)
         }
         container.onOutsideClick = { [unowned self] in self.setExpanded(false) }
         container.onScroll = { [unowned self] event in self.scrolled(event) }
@@ -275,7 +262,6 @@ final class OverlayWindowController {
         exitCloseWork?.cancel()
 
         if expanded {
-            state.isShelfOpen = false
             // Opened from the notch itself: the half you came in on pops up.
             if isHovering, let side = focus(forClosedPointer: pointer) {
                 state.focus = side
@@ -306,7 +292,7 @@ final class OverlayWindowController {
     func updateLayout() {
         guard let screen = targetScreen() else { return }
 
-        let geometry: BubbleGeometry
+        var geometry: BubbleGeometry
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             // The notch is the gap between the two menu bar areas either side of it.
             let notchWidth = right.minX - left.maxX
@@ -319,6 +305,7 @@ final class OverlayWindowController {
             anchor = CGPoint(x: screen.frame.midX, y: screen.frame.maxY)
         }
 
+        geometry.hasShelf = hasShelf
         if state.geometry != geometry {
             state.geometry = geometry
         }
@@ -336,6 +323,11 @@ final class OverlayWindowController {
     /// Right edges, on screen, of the camera housing and of the open notch.
     var notchMaxX: CGFloat { anchor.x + state.geometry.centerWidth / 2 }
     var openMaxX: CGFloat { anchor.x + state.geometry.openSize.width / 2 }
+
+    /// The icons, or why there are none.
+    private var hasShelf: Bool {
+        Preferences.shared.menuBarShelf && (!MenuBarShelf.shared.items.isEmpty || MenuBarShelf.shared.problem != nil)
+    }
 
     private func makeClosedLayout() -> ClosedLayout {
         let prefs = Preferences.shared
@@ -361,35 +353,28 @@ final class OverlayWindowController {
         }
 
         // What the left dropped moves to the right, as far as there's room before the icons still
-        // in the menu bar. The tucked icons get what's left: they scroll, so fewer in view loses
-        // nothing, but at least one stays when icons are kept out.
+        // in the menu bar.
         layout.movedStart = half + wing
-        layout.iconsStart = layout.movedStart
-        var room = (shelf.iconsStart ?? .infinity) - anchor.x - layout.movedStart - flare
-        let page = min(shelf.items.count, BubbleGeometry.shelfPage)
-        let least = prefs.shelfStaysOut ? BubbleGeometry.shelfWidth(icons: min(1, page)) : 0
-        if dropsCPU, room - least >= BubbleGeometry.movedCPUWidth {
+        var movedEnd = layout.movedStart
+        let limit = (shelf.iconsStart ?? .infinity) - anchor.x - flare
+        if dropsCPU, movedEnd + BubbleGeometry.movedCPUWidth <= limit {
             layout.movedCPU = true
-            layout.iconsStart += BubbleGeometry.movedCPUWidth
-            room -= BubbleGeometry.movedCPUWidth
+            movedEnd += BubbleGeometry.movedCPUWidth
         }
-        if dropsTemperature, room - least >= BubbleGeometry.movedTemperatureWidth {
+        if dropsTemperature, movedEnd + BubbleGeometry.movedTemperatureWidth <= limit {
             layout.movedTemperature = true
-            layout.iconsStart += BubbleGeometry.movedTemperatureWidth
-            room -= BubbleGeometry.movedTemperatureWidth
+            movedEnd += BubbleGeometry.movedTemperatureWidth
         }
-        if prefs.shelfStaysOut {
-            layout.icons = (0...page).last { BubbleGeometry.shelfWidth(icons: $0) <= max(0, room) } ?? 0
-        }
-        layout.showsGrip = layout.icons == 0 && page > 0 && !state.isShelfOpen
-        if state.isShelfOpen { layout.icons = page }
-        layout.right = layout.iconsStart + BubbleGeometry.shelfWidth(icons: layout.icons) + flare
+        layout.right = movedEnd + flare
         return layout
     }
 
     /// The icons, or the room beside the collapsed notch, changed: reshape it.
     func closedLayoutChanged() {
-        if MenuBarShelf.shared.items.isEmpty { state.isShelfOpen = false }
+        if state.geometry.hasShelf != hasShelf {
+            withAnimation(state.isExpanded ? Self.openAnimation : nil) { state.geometry.hasShelf = hasShelf }
+            if state.isExpanded { applyFrame(expanded: true) }
+        }
         let old = state.closed
         let new = makeClosedLayout()
         guard new != old else { return }
@@ -411,19 +396,9 @@ final class OverlayWindowController {
         }
     }
 
-    /// Slides the icons out of the collapsed notch, or back in, when they don't stay out.
-    func setShelfOpen(_ open: Bool) {
-        guard open != state.isShelfOpen, !state.isExpanded, !open || !MenuBarShelf.shared.items.isEmpty else { return }
-        hoverOpenWork?.cancel()
-        exitCloseWork?.cancel()
-        state.isShelfOpen = open
-        closedLayoutChanged()
-    }
-
     func openShelfItem(_ item: ShelfItem) {
         setExpanded(false)
         hoverOpenArmed = false
-        setShelfOpen(false)
         MenuBarShelf.shared.open(item)
     }
 
@@ -433,34 +408,15 @@ final class OverlayWindowController {
         NSWorkspace.shared.open(problem.settings)
     }
 
-    private enum Zone {
-        case body
-        case icons
-        case grip
-    }
-
-    /// What a point over the collapsed notch is on.
-    private func zone(of point: CGPoint?) -> Zone? {
-        guard let point, !state.isExpanded else { return nil }
-        let x = point.x - container.notchMidX
-        if state.closed.icons > 0, x > state.closed.iconsStart { return .icons }
-        if state.closed.showsGrip, x > state.closed.right - BubbleGeometry.shelfGrip { return .grip }
-        return .body
-    }
-
     // MARK: Pointer
 
     /// On Home, the half under the pointer pops up: performance on the left, music on the right.
     private func pointerMoved(_ point: CGPoint) {
-        let oldZone = zone(of: pointer)
         pointer = point
-        if !state.isExpanded, isHovering, zone(of: point) != oldZone {
-            scheduleHoverOpen()
-        }
         guard state.isExpanded, state.tab == .home else { return }
         let geometry = state.geometry
         let contentTop = geometry.topHeight + BubbleGeometry.contentTop
-        guard point.y > contentTop, point.y < geometry.openSize.height else { return }
+        guard point.y > contentTop, point.y < geometry.topHeight + BubbleGeometry.contentHeight else { return }
 
         let contentLeft = (container.bounds.width - geometry.contentWidth) / 2
         let layout = HomeLayout(contentWidth: geometry.contentWidth)
@@ -501,15 +457,6 @@ final class OverlayWindowController {
             scheduleHoverOpen()
         } else {
             hoverOpenWork?.cancel()
-            if state.isShelfOpen {
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, !self.isHovering else { return }
-                    self.setShelfOpen(false)
-                }
-                exitCloseWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.shelfCloseDelay, execute: work)
-                return
-            }
             guard state.isExpanded, !staysOpenWithoutPointer else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self, !self.isHovering, !self.staysOpenWithoutPointer else { return }
@@ -520,21 +467,12 @@ final class OverlayWindowController {
         }
     }
 
-    /// Resting on the tip slides the icons out, on the icons does nothing, and on the rest of
-    /// the notch opens it.
     private func scheduleHoverOpen() {
         hoverOpenWork?.cancel()
-        guard hoverOpenArmed else { return }
+        guard hoverOpenArmed, Preferences.shared.openOnHover else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isHovering else { return }
-            switch self.zone(of: self.pointer) {
-            case .grip:
-                self.setShelfOpen(true)
-            case .icons:
-                break
-            case .body, nil:
-                if Preferences.shared.openOnHover { self.setExpanded(true) }
-            }
+            self.setExpanded(true)
         }
         hoverOpenWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverOpenDelay, execute: work)
@@ -759,8 +697,6 @@ final class OverlayContainerView: NSView {
 
     var reach: () -> Reach = { Reach() }
     var isExpanded: () -> Bool = { false }
-    /// Where the menu bar icons begin, from the center of the camera, when they're showing.
-    var iconsStart: () -> CGFloat? = { nil }
     /// Center of the camera housing in this view.
     var notchMidX: CGFloat = 0
     var onHover: (Bool) -> Void = { _ in }
@@ -785,10 +721,7 @@ final class OverlayContainerView: NSView {
         if isExpanded() {
             return inside ? (super.hitTest(point) ?? self) : self
         }
-        guard inside else { return nil }
-        // The icons are SwiftUI buttons; the rest of the collapsed notch is one target.
-        let isOnIcons = iconsStart().map { local.x > notchMidX + $0 } ?? false
-        return isOnIcons ? (super.hitTest(point) ?? self) : self
+        return inside ? self : nil
     }
 
     // Called synchronously inside setFrame, so the content is re-centered in the same

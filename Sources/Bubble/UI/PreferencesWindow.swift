@@ -67,7 +67,6 @@ private struct PreferencesView: View {
                     }
                 ))
                 if prefs.menuBarShelf {
-                    Toggle("Keep icons showing", isOn: $prefs.shelfStaysOut)
                     if shelf.isBlocked {
                         LabeledContent {
                             Button("Open Settings…") {
@@ -92,7 +91,7 @@ private struct PreferencesView: View {
                     }
                 }
             } footer: {
-                Text("Icons the open notch would cover move to its right side, three at a time; swipe sideways for the rest. When an app's menus need the left side, its readouts move to the right.")
+                Text("Icons the open notch would cover move to a row along its bottom. When an app's menus need the left side, its readouts move to the right.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import Observation
 
-/// A menu bar icon that has been tucked away and lives in Bubble's slide-out wing.
+/// A menu bar icon that has been tucked away and lives in the open notch.
 struct ShelfItem: Identifiable {
     let id: String
     let name: String

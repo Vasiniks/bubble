@@ -15,7 +15,7 @@ struct BubbleView: View {
         let expanded = state.isExpanded
         let closed = state.closed
         let size = expanded ? geometry.openSize : CGSize(width: closed.width, height: geometry.topHeight)
-        // The collapsed sides differ in width. The shape moves off center to match, and its
+        // The collapsed sides can differ in width. The shape moves off center to match, and its
         // content is moved back by the same amount to stay put around the camera.
         let shift = expanded ? 0 : closed.shift
         let shape = NotchShape(
@@ -42,13 +42,17 @@ struct BubbleView: View {
                                 .combined(with: .opacity)
                                 .animation(.smooth(duration: 0.18))
                         )
+                    if geometry.hasShelf {
+                        ShelfRow(shelf: shelf)
+                            .transition(.opacity.animation(.smooth(duration: 0.18)))
+                    }
                 }
             }
             .frame(width: geometry.interiorWidth, alignment: .top)
             .opacity(state.isPressed ? 0.55 : 1)
             .offset(x: -shift)
 
-            RightExtras(state: state, monitor: monitor, prefs: prefs, shelf: shelf)
+            MovedReadouts(state: state, monitor: monitor)
                 .offset(x: -shift)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -60,26 +64,18 @@ struct BubbleView: View {
     }
 }
 
-/// What follows the header's readouts on the right: readouts that made way on the left, the
-/// menu bar icons (open as well as collapsed), or the › they slide out from. Laid out from the
-/// camera's center like the header.
-private struct RightExtras: View {
+/// Readouts that made way on the left, after the header's own on the right of the collapsed
+/// notch. Laid out from the camera's center like the header.
+private struct MovedReadouts: View {
     let state: OverlayState
     let monitor: MetricsMonitor
-    let prefs: Preferences
-    let shelf: MenuBarShelf
 
     var body: some View {
         let closed = state.closed
         let height = state.geometry.topHeight
-        let expanded = state.isExpanded
-        let icons = expanded ? min(shelf.items.count, BubbleGeometry.shelfPage) : closed.icons
-        let iconsStart = expanded
-            ? state.geometry.centerWidth / 2 + state.geometry.wing(compactStatus: prefs.showsCompactStatus)
-            : closed.iconsStart
 
         ZStack(alignment: .leading) {
-            if !expanded, closed.movedCPU || closed.movedTemperature {
+            if !state.isExpanded, closed.movedCPU || closed.movedTemperature {
                 HStack(spacing: 0) {
                     if closed.movedCPU {
                         HStack(spacing: 6) {
@@ -100,28 +96,8 @@ private struct RightExtras: View {
                 .offset(x: closed.movedStart)
                 .transition(.opacity)
             }
-            if icons > 0 {
-                ShelfWing(shelf: shelf, visible: icons, height: height)
-                    // A different page size starts over at the first page.
-                    .id(icons)
-                    .offset(x: iconsStart)
-                    .transition(.opacity)
-            }
-            if expanded, icons == 0, prefs.menuBarShelf, let problem = shelf.problem {
-                ShelfNotice(problem: problem)
-                    .frame(height: height)
-                    .offset(x: iconsStart)
-                    .transition(.opacity)
-            }
-            if !expanded, closed.showsGrip {
-                Image(systemName: "chevron.compact.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Palette.tertiary)
-                    .offset(x: closed.right - BubbleGeometry.closedRadii.top - 10)
-                    .transition(.opacity)
-            }
         }
-        // A zero-width frame at the camera's center, so every offset above is measured from it.
+        // A zero-width frame at the camera's center, so the offset above is measured from it.
         .frame(width: 0, height: height, alignment: .leading)
     }
 }

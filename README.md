@@ -98,25 +98,23 @@ send commands to an app that isn't Now Playing, so for those Bubble asks the app
 ### Menu bar icons
 
 macOS doesn't know Bubble is there, so icons can end up underneath it. Bubble tucks every icon the
-open notch would cover and shows them on its right side instead, including ones that turn up later.
-It asks for Accessibility once, the first time it runs; without it, the icons are left alone. Turn
-this off with **Menu bar icons in the notch** in Preferences.
+open notch would cover and shows them in a row along its bottom instead, including ones that turn up
+later. It asks for Accessibility once, the first time it runs; without it, the icons are left alone.
+Turn this off with **Menu bar icons in the notch** in Preferences.
 
-- **Three show at a time.** Swipe sideways over them for the rest; the dots show where you are.
+- **Open the notch** and they're at the bottom. With more than twelve, swipe sideways for the rest.
 - **Click** an icon for its real menu: Bubble brings the icon back, opens it, and tucks it away
   once the menu closes.
 - **Tuck more** with **Arrange…** in Preferences: every icon comes back for 30 seconds, and you
   ⌘-drag extra ones to the left of the **‹** divider. macOS sometimes tucks a few neighbours too.
 - **Icons blocked?** macOS has a switch for each app's menu bar items, under System Settings → Menu
-  Bar → Allow in the Menu Bar. If Bubble is off there, the open notch says **Icons blocked**; click it
-  to go to the switches. macOS sometimes files Bubble under another app too, such as a code editor or
+  Bar → Allow in the Menu Bar. If Bubble is off there, the open notch says **Menu bar icons
+  blocked**; click it to go to the switches. macOS sometimes files Bubble under another app too, such as a code editor or
   terminal it was opened from, and that app has to be on as well. Bubble picks the change up within
-  seconds. Without Accessibility access, the notch says **Allow icons** instead.
-- **Keep icons showing**, turned off, hides them behind a **›** at the notch's right tip; hover it
-  and they slide out.
+  seconds. Without Accessibility access, the notch says **Allow menu bar icons** instead.
 
 When the front app's menus reach the notch, its left side gives way: temperature moves to the
-right side first, then the CPU ring. If the right is short on room, fewer icons show at a time.
+right side first, then the CPU ring.
 
 Turning it off, or quitting Bubble, puts every icon back. The notch shows app icons, so it doesn't
 need Screen Recording.
